@@ -1,4 +1,4 @@
-from PIL import Image, ImageDraw, ImageFont
+from pathlib import Path
 
 
 class TicTacToe:
@@ -38,7 +38,6 @@ class TicTacToe:
             return []
         return [i for i, x in enumerate(self.board) if x == ' ']
 
-
     def undo_move(self, position):
         self.board[position] = ' '
         if self.current_player == 'X':
@@ -46,8 +45,9 @@ class TicTacToe:
         else:
             self.current_player = 'X'
 
+    def _board_image(self):
+        from PIL import Image, ImageDraw
 
-    def display_to_image(self, file_name):
         img = Image.new('RGB', (300, 300), color=(255, 255, 255))
         d = ImageDraw.Draw(img)
 
@@ -68,41 +68,23 @@ class TicTacToe:
                 d.line([x + 10, y + 10, x + 90, y + 90], fill="red", width=5)
                 d.line([x + 90, y + 10, x + 10, y + 90], fill="red", width=5)
 
-        # 保存图像
-        img.save(f'images/{file_name}.png')
+        return img
 
-    def display_to_image_title(self, file_name, title):
-        # 创建原始棋盘图像
-        board_img = Image.new('RGB', (300, 300), color=(255, 255, 255))
-        d = ImageDraw.Draw(board_img)
+    def display_to_image(self, file_name, directory="images"):
+        path = Path(directory) / f"{file_name}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._board_image().save(path)
+        return path
 
-        # 绘制棋盘
-        for i in range(1, 3):
-            d.line([i * 100, 0, i * 100, 300], fill=(0, 0, 0), width=2)
-            d.line([0, i * 100, 300, i * 100], fill=(0, 0, 0), width=2)
+    def display_to_image_title(self, file_name, title, directory="images"):
+        from PIL import Image, ImageDraw
 
-        # 绘制棋子
-        for i, cell in enumerate(self.board):
-            x = (i % 3) * 100
-            y = (i // 3) * 100
-            if cell == 'O':
-                # 画蓝色圆圈
-                d.ellipse([x + 10, y + 10, x + 90, y + 90], outline="blue", width=5)
-            elif cell == 'X':
-                # 画红色叉号
-                d.line([x + 10, y + 10, x + 90, y + 90], fill="red", width=5)
-                d.line([x + 90, y + 10, x + 10, y + 90], fill="red", width=5)
-
-        # 创建更大的图像用于包含标题和棋盘
-        total_height = board_img.height + 50 
-        img_with_title = Image.new('RGB', (board_img.width, total_height), color=(255, 255, 255))
-        
-        d = ImageDraw.Draw(img_with_title)
-  
-        title_position = (board_img.width // 2 - len(title) * 3, 20) 
-        d.text(title_position, title, fill=(0, 0, 0))
-
-        img_with_title.paste(board_img, (0, 50))
-
-        # 保存图像
-        img_with_title.save(f'images/{file_name}.png')
+        board_img = self._board_image()
+        img = Image.new("RGB", (board_img.width, board_img.height + 50), "white")
+        draw = ImageDraw.Draw(img)
+        draw.text((img.width // 2, 25), title, fill="black", anchor="mm")
+        img.paste(board_img, (0, 50))
+        path = Path(directory) / f"{file_name}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(path)
+        return path

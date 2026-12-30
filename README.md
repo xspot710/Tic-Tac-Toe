@@ -1,73 +1,69 @@
-# Tic-Tac-Toe
+# Tic-Tac-Toe · Q-learning through self-play
 
-Tic-Tac-Toe is a project that utilizes Q-Learning to train an agent to play Tic-Tac-Toe.  
-The goal is to explore reinforcement learning techniques in turn-based games and implement model training, visualizing the learning process, and saving Q-tables.
+What changes when both sides of a board game learn at once? Two independent players learn by playing Tic-Tac-Toe against each other. The trainer records how the opening moves change and how often each side wins. After training, each player faces a uniformly random opponent.
 
-## Project Structure
+[Watch the original gameplay recording](TTT_gameplay_video.mp4) · [Open the replay notebook](TTT_training_video.ipynb)
 
-### Main Files
+## Run the experiment
 
-- **main.py**  
-  - Runs Q-Learning to train the Tic-Tac-Toe agent.
-  - Defines learning parameters such as `exploration rate (epsilon)`, `learning rate (alpha)`, and `discount factor (gamma)`.
-  - Saves Q-table models at intervals during training.
+From the project root, use Python 3.10 or later. Training, evaluation and tests only need the standard library.
 
-- **TTT_training_video.ipynb**  
-  - Uses `moviepy` to generate a video of the training process.
-  - Reads Q-table models to simulate the game based on learned strategies.
-
-### Related Directories
-
-- **TTT_images/**  
-  - Stores game images generated during the training process.
-
-- **TTT_model/**  
-  - Stores `.pkl` Q-Learning models from training to retain learning progress.
-
-## Parameter Adjustments
-
-The following parameters in `main.py` can be adjusted to influence the Q-Learning training behavior:
-
-- `total_i`: Number of training iterations, affecting both training duration and effectiveness.  
-- `er` (Exploration Rate): The probability of taking random actions, decreasing gradually from `1.0`.  
-- `min_er`: The minimum exploration rate to ensure some level of randomness remains.  
-- `alpha` (Learning Rate): Controls how quickly the Q-values are updated.  
-- `gamma` (Discount Factor): Determines how future rewards influence current decisions.  
-- `reward_cross` / `reward_circle`: Defines reward values for winning, losing, or drawing a game for both players.
-
-To modify these, adjust the respective variables in `main.py` before running the training.
-
-## Usage
-
-### Train the Agent
-
-Run the following command to start Q-Learning training:
-
-```bash
-python main.py
+```sh
+python3 main.py
+python3 -m unittest discover -s tests -v
 ```
 
-- The program will periodically save Q-tables in the `TTT_model/` directory.
-- These saved models can be loaded later to continue training without starting from scratch.
+The default run trains for 5,000 episodes with seed 42, then plays 200 evaluation games per role. The following command runs a longer experiment in a separate directory.
 
-### Generate Training Video
+```sh
+python3 main.py --episodes 20000 --seed 42 --eval-games 500 --output runs/longer
+```
 
-1. Open `TTT_training_video.ipynb`.
-2. Ensure that `TTT_images/` contains game images generated during training.
-3. Execute all cells in the notebook:
-   - It will load the Q-tables from `TTT_model/`.
-   - Simulate games using the trained model.
-   - Generate an `.mp4` video to visualize the learning process.
+The trainer writes to `runs/latest/` by default. Reusing an output directory replaces files with matching names. Choose a fresh directory to keep each experiment separate.
 
-## Project Purpose
+## Read the results
 
-This is a **side project** aimed at exploring reinforcement learning applications in turn-based games  
-while also serving as an experimental platform for Q-Learning.  
+In `summary.json`, the outer key under `vs_random` identifies the trained side. The inner counts show which side won or whether the game ended in a draw. Evaluation turns exploration off, breaks ties randomly and leaves both tables unchanged.
 
-The project was primarily developed by **Yen-Hsu.C**, with some AI-based suggestions from GPT-3.  
-This is not an AI-generated project but rather a learning experience built through experimentation and implementation.
+A default run on Python 3.13.3 produced the following counts.
 
-## License
+| Trained side | Wins | Draws | Losses |
+| --- | ---: | ---: | ---: |
+| O (first move) | 190 | 5 | 5 |
+| X (second move) | 152 | 24 | 24 |
 
-This project is licensed under the **MIT License**.  
-See the [`LICENSE`](./LICENSE) file for more details.
+These counts describe one seed against a random opponent. An optimal opponent would be a different test.
+
+- `win_rate_data.json` records self-play outcomes over successive training windows, indexed by the last completed episode in each window.
+- `q_values_first_step.json` and `q_values_interesting_states.json` track all nine opening choices and two mid-game positions.
+- `models/` holds up to 25 pairs of JSON snapshots per run. A key is a nine-character board in row-major order, with spaces for unoccupied squares. Each value lists Q-values for squares 0 through 8.
+- `replays.json` records the moves and winner of a greedy self-play game at each checkpoint. Replay sampling uses an independent random stream.
+
+## How the players learn
+
+O moves first. Each player updates its previous move when its next turn arrives, using only the legal moves after the opponent's response. At the end of a game both players get their final reward, with no future value added.
+
+| Outcome | O reward | X reward |
+| --- | ---: | ---: |
+| O wins | +50 | −100 |
+| X wins | −100 | +50 |
+| Draw | −10 | +10 |
+
+The original asymmetric draw rewards are preserved. The learning rate is 0.2 and the discount factor is 0.95. Exploration starts at 1.0 and falls linearly to 0.60 at 50%, 0.45 at 75%, 0.20 at 90% and 0.10 at the end.
+
+## Optional video
+
+Install Pillow and Jupyter in your Python environment. Install FFmpeg with the `libx264` encoder and make sure `ffmpeg` is on your PATH.
+
+```sh
+python3 -m pip install Pillow notebook
+python3 -m notebook TTT_training_video.ipynb
+```
+
+After training, run the notebook from the project root. For a custom output directory, point `run` at that directory. The notebook renders the recorded moves at two frames per second and writes `gameplay_video.mp4` inside the run directory.
+
+## Project history
+
+Yen-Hsu.C created the original side project with suggestions from GPT-3. The original recording, image frames and pickle files remain as historical artifacts. The current trainer uses a new tabular Q-learning implementation because the original module was missing. Training starts from empty tables. Neither training nor replay reads the old pickle files.
+
+[MIT License](LICENSE)

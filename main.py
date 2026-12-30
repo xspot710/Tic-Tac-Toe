@@ -1,159 +1,137 @@
-from TTT.tictactoe import TicTacToe
-from qlearning import QLearning
-from tqdm import tqdm
+"""Train two independent Q-learning players by self-play."""
+
+import argparse
 import json
-import pickle
+import random
+from collections import Counter
+from pathlib import Path
 
-qlearning_circle = QLearning()
-qlearning_cross = QLearning()
+from qlearning import QLearning
+from tictactoe import TicTacToe
 
-# qlearning_circle.load_q_table('circle.pkl')
-# qlearning_cross.load_q_table('cross.pkl')
+DEFAULT_OUTPUT = Path(__file__).resolve().parent / "runs" / "latest"
+PLAYERS = ("O", "X")
+RESULTS = (*PLAYERS, "Draw")
+REWARDS = {
+    "O": {"O": 50, "X": -100},
+    "X": {"O": -100, "X": 50},
+    "Draw": {"O": -10, "X": 10},
+}
+# The original positions used to inspect opening and mid-game values.
+PROBES = {"O": "OOX X    ", "X": "OOXOX    "}
 
-# 關注的局面
-interesting_states = [
-    ([' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '], qlearning_circle),
-    (['O', 'O', 'X', ' ', 'X', ' ', ' ', ' ', ' '], qlearning_circle),
-    (['O', 'O', 'X', 'O', 'X', ' ', ' ', ' ', ' '], qlearning_cross)
-]
-# 用於儲存感興趣的 Q 值變化
-q_values_interesting_states = {}
-# 用於儲存第一步的落點變化
-q_values_first_step = {}
-# 儲存勝率的資料結構
-win_rate_data = {}
 
-total_games = 0
-circle_wins = 0
-cross_wins = 0
+def exploration_rate(progress):
+    """Linearly interpolate the exploration rate between training milestones."""
+    knots = ((0.0, 1.0), (0.50, 0.60), (0.75, 0.45), (0.90, 0.20), (1.0, 0.10))
+    for (start, high), (end, low) in zip(knots, knots[1:]):
+        if progress < end:
+            return high + (low - high) * (progress - start) / (end - start)
+    return knots[-1][1]
 
-r1 = 1
-r2 = 0.6
-r3 = 0.45
-r4 = 0.2
-r5 = 0.1
 
-total_i = 50000000
-# 每m次迭代記錄一次勝率
-m = int(total_i/1000)
-# 每n次 記錄一次模型
-n_m = int(total_i/25)
-
-qlearning_circle.er = r1
-qlearning_cross.er = r1
-qlearning_circle.min_er = r2
-qlearning_cross.min_er = r2
-stage = 1
-
-for i in tqdm(range(total_i)):
+def play_game(agents, rng, *, train=False, epsilon=0.0):
+    """Play a game. During evaluation a missing player acts uniformly at random."""
     game = TicTacToe()
-    
-    new_state_circle = None
-    new_state_cross = None
-
-    # 根據進行用不同的er來訓練
-    progress = i / total_i
-    # 檢查當前訓練階段並更新探索率
-
-    if stage == 1 and progress >= 0.5:
-        qlearning_circle.er = r2
-        qlearning_cross.er = r2
-        qlearning_circle.min_er = r3
-        qlearning_cross.min_er = r3
-        stage = 2
-    elif stage == 2 and progress >= 0.75:
-        qlearning_circle.er = r3
-        qlearning_cross.er = r3
-        qlearning_circle.min_er = r4
-        qlearning_cross.min_er = r4
-        stage = 3
-    elif stage == 3 and progress >= 9.0:
-        qlearning_circle.er = r4
-        qlearning_cross.er = r4
-        qlearning_circle.min_er = r5
-        qlearning_cross.min_er = r5
-        stage = 4
-
-
-    while game.check_winner() is None:
-        available_actions = game.available_moves()
+    previous = {}
+    moves = []
+    while (result := game.check_winner()) is None:
         player = game.current_player
-        reward = 0
-        if player == 'O':
-            old_state_circle = new_state_circle
-            new_state_circle = game.board.copy()
-            action_circle_new = qlearning_circle.choose_action(tuple(game.board), available_actions)
-            game.make_move(action_circle_new)
-            if old_state_circle is not None:
-                qlearning_circle.learn(old_state_circle, action_circle_old, reward, new_state_circle, available_actions)
-            action_circle_old = action_circle_new
+        state = "".join(game.board)
+        legal = game.available_moves()
+        agent = agents.get(player)
+        # Bootstrap on the same player's next turn, after the opponent moved.
+        if train and player in previous:
+            agent.learn(*previous[player], 0, state, legal)
+        action = agent.choose_action(state, legal, rng, epsilon) if agent else rng.choice(legal)
+        previous[player] = (state, action)
+        moves.append(action)
+        game.make_move(action)
 
-        else:
-            old_state_cross = new_state_cross
-            new_state_cross = game.board.copy()
-            action_cross_new = qlearning_cross.choose_action(tuple(game.board), available_actions)
-            game.make_move(action_cross_new)
-            if old_state_cross is not None:
-                qlearning_cross.learn(old_state_cross, action_cross_old, reward, new_state_cross, available_actions)
-            action_cross_old = action_cross_new
-    
-    winner = game.check_winner()
-    total_games += 1
-    if winner == 'X':
-        reward_cross = 50
-        reward_circle = -100
-        cross_wins += 1
-    elif winner == 'O':
-        reward_cross = -100
-        reward_circle = 50
-        circle_wins += 1
-    else:
-        reward_cross = 10
-        reward_circle = -10
-
-    qlearning_circle.learn(new_state_circle, action_circle_new, reward_circle, game.board.copy(), [])
-    qlearning_cross.learn(new_state_cross, action_cross_new, reward_cross, game.board.copy(), [])
-
-    if i % m == 0:
-        ind = str(int(i/m))
-        win_rate_data[ind] = {'O': round(circle_wins/total_games, 4), 'X': round(cross_wins/total_games, 4)}
-        
-        total_games = 0
-        circle_wins = 0
-        cross_wins = 0
-        
-        # 檢查並記錄感興趣的局面的 Q 值
-        for state, ql in interesting_states:
-            if state[4] == ' ':
-                q_values_first_step['S_' + ind]  = {str(i):ql.get_q_value(state, i) for i in range(9)}
-            else:
-                temp_dict = {}
-                if state[3] == ' ':
-                    name = 'O_' + ind
-                    temp_dict['3'] = ql.get_q_value(state, 3)
-                else:
-                    name = 'X_' + ind
-                temp_dict['5'] = ql.get_q_value(state, 5)
-                temp_dict['6'] = ql.get_q_value(state, 6)
-                temp_dict['7'] = ql.get_q_value(state, 7)
-                temp_dict['8'] = ql.get_q_value(state, 8)
-                q_values_interesting_states[name]  = temp_dict
-
-    if i % n_m == 0:
-        qlearning_circle.save_q_table(f'model/{str(i)}_circle.pkl')
-        qlearning_cross.save_q_table(f'model/{str(i)}_cross.pkl')
-
-# 訓練後儲存數據
-with open('win_rate_data.json', 'w') as f:
-    json.dump(win_rate_data, f)
-
-with open('q_values_interesting_states.json', 'w') as f:
-    json.dump(q_values_interesting_states, f)
-
-with open('q_values_first_step.json', 'w') as f:
-    json.dump(q_values_first_step, f)
+    if train:
+        for player in PLAYERS:
+            agents[player].learn(*previous[player], REWARDS[result][player], game.board, [])
+    return result, moves
 
 
-qlearning_circle.save_q_table('circle.pkl')
-qlearning_cross.save_q_table('cross.pkl')
-print(qlearning_cross.er)
+def evaluate(agents, seed, games):
+    """Evaluate each trained role against a fresh random opponent, without learning."""
+    scores = {}
+    for player in PLAYERS:
+        rng = random.Random(seed)
+        counts = Counter(play_game({player: agents[player]}, rng)[0] for _ in range(games))
+        scores[player] = {key: counts[key] for key in RESULTS}
+    return scores
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def train(episodes=5000, seed=42, output=DEFAULT_OUTPUT, eval_games=200):
+    if episodes < 1 or eval_games < 1:
+        raise ValueError("episodes and eval_games must be positive")
+    output = Path(output)
+    models = output / "models"
+    models.mkdir(parents=True, exist_ok=True)
+    agents = {p: QLearning() for p in PLAYERS}
+    rng = random.Random(seed)
+    replay_rng = random.Random(seed + 1)
+    counts = Counter()
+    rates, openings, positions, replays = {}, {}, {}, []
+    interval = (episodes + 999) // 1000
+    # Up to 25 samples, always including the final episode, even for a short run.
+    checkpoints = {(i * episodes + 24) // 25 for i in range(1, 26)}
+
+    for step in range(1, episodes + 1):
+        epsilon = exploration_rate((step - 1) / max(1, episodes - 1))
+        result, _ = play_game(agents, rng, train=True, epsilon=epsilon)
+        counts[result] += 1
+
+        if step % interval == 0 or step == episodes:
+            n = sum(counts.values())
+            rates[step] = {key: round(counts[key] / n, 6) for key in RESULTS}
+            counts.clear()
+            openings[step] = {i: agents["O"].get_q_value(" " * 9, i) for i in range(9)}
+            for player, state in PROBES.items():
+                positions[f"{player}_{step}"] = {
+                    i: agents[player].get_q_value(state, i)
+                    for i, cell in enumerate(state) if cell == " "
+                }
+
+        if step in checkpoints:
+            for player in PLAYERS:
+                write_json(models / f"{step}_{player}.json", agents[player].table)
+            winner, moves = play_game(agents, replay_rng)
+            replays.append({"episode": step, "moves": moves, "winner": winner})
+
+    summary = {
+        "episodes": episodes,
+        "seed": seed,
+        "eval_games_per_role": eval_games,
+        "vs_random": evaluate(agents, seed + 2, eval_games),
+    }
+    write_json(output / "win_rate_data.json", rates)
+    write_json(output / "q_values_first_step.json", openings)
+    write_json(output / "q_values_interesting_states.json", positions)
+    write_json(output / "replays.json", replays)
+    write_json(output / "summary.json", summary)
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--episodes", type=int, default=5000)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eval-games", type=int, default=200, help="games against random per role")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args()
+    if args.episodes < 1 or args.eval_games < 1:
+        parser.error("--episodes and --eval-games must be positive")
+    result = train(args.episodes, args.seed, args.output, args.eval_games)
+    print(json.dumps(result, indent=2))
+    print(f"Results saved to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
