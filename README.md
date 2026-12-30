@@ -1,6 +1,6 @@
 # Tic-Tac-Toe · Q-learning through self-play
 
-What changes when both sides of a board game learn at once? Two independent players learn by playing Tic-Tac-Toe against each other. The trainer records how the opening moves change and how often each side wins. After training, each player faces a uniformly random opponent.
+Two Q-learning agents play Tic-Tac-Toe against each other. The trainer tracks Q-values for all nine opening squares and records self-play outcomes. Evaluation pairs each trained side with a uniformly random opponent.
 
 [Watch the original gameplay recording](TTT_gameplay_video.mp4) · [Open the replay notebook](TTT_training_video.ipynb)
 
@@ -25,7 +25,7 @@ The trainer writes to `runs/latest/` by default. Reusing an output directory rep
 
 In `summary.json`, the outer key under `vs_random` identifies the trained side. The inner counts show which side won or whether the game ended in a draw. Evaluation turns exploration off, breaks ties randomly and leaves both tables unchanged.
 
-A default run on Python 3.13.3 produced the following counts.
+One run of the revised trainer on Python 3.13.3 with seed 42 and 5,000 training episodes produced the following counts.
 
 | Trained side | Wins | Draws | Losses |
 | --- | ---: | ---: | ---: |
@@ -49,7 +49,7 @@ O moves first. Each player updates its previous move when its next turn arrives,
 | X wins | −100 | +50 |
 | Draw | −10 | +10 |
 
-The original asymmetric draw rewards are preserved. The learning rate is 0.2 and the discount factor is 0.95. Exploration starts at 1.0 and falls linearly to 0.60 at 50%, 0.45 at 75%, 0.20 at 90% and 0.10 at the end.
+The revised trainer retains the original asymmetric draw rewards. Its final exploration phase begins at 90% of the training run. This replaces an unreachable threshold of 9.0 in the original progress check. The learning rate is 0.2 and the discount factor is 0.95. Exploration starts at 1.0 and falls linearly to 0.60 at 50%, 0.45 at 75%, 0.20 at 90% and 0.10 at the end.
 
 ## Optional video
 
@@ -64,6 +64,6 @@ After training, run the notebook from the project root. For a custom output dire
 
 ## Project history
 
-Yen-Hsu.C created the original side project with suggestions from GPT-3. The original recording, image frames and pickle files remain as historical artifacts. The current trainer uses a new tabular Q-learning implementation because the original module was missing. Training starts from empty tables. Neither training nor replay reads the old pickle files.
+The original README credits Yen-Hsu.C as the primary developer and mentions suggestions from GPT-3. The original recording, image frames and pickle files remain as historical artifacts. The current trainer uses a new tabular Q-learning implementation because the original module was missing. Training starts from empty tables. Neither training nor replay reads the old pickle files.
 
 [MIT License](LICENSE)
